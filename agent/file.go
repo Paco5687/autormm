@@ -181,7 +181,8 @@ func sendFile(wj func(any) error, wb func([]byte) error, path string) error {
 }
 
 // listDir replies with the entries of a directory. An empty path lists the
-// host user's home, which is where a browse naturally starts.
+// signed-in user's home (see defaultBrowseDir), which is where a browse
+// naturally starts.
 //
 // This deliberately allows any path the agent's user can read: it is the same
 // boundary as the terminal and the existing download-by-path, both gated by
@@ -189,7 +190,7 @@ func sendFile(wj func(any) error, wb func([]byte) error, path string) error {
 // into unreadable territory silently — errors come back as errors.
 func listDir(wj func(any) error, path string) error {
 	if path == "" || path == "~" {
-		home, err := os.UserHomeDir()
+		home, err := defaultBrowseDir()
 		if err != nil {
 			return err
 		}
