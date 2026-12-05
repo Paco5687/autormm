@@ -13,10 +13,21 @@ Go binaries with no runtime dependencies:
 | **Agent** | `autormm-agent` | every monitored host (Linux + Windows) | dials out to the hub, pushes metrics, captures the screen + injects input on demand |
 | **Client** | `autormm-client` | your workstation | CLI to list/watch hosts and open a remote-desktop session in the browser |
 
+![The autormm dashboard: a live map of the fleet around the hub, fleet-wide CPU, memory, network and alert tiles, and a card per host](docs/screenshots/dashboard-desktop.webp)
+
+<p align="center">
+  <img src="docs/screenshots/dashboard-trifold.webp" alt="The dashboard on an unfolded tri-fold phone, with the fleet map above the tiles" width="56%">
+  &nbsp;
+  <img src="docs/screenshots/dashboard-phone.webp" alt="The dashboard on a phone, with the actions in a dock at the bottom" width="31%">
+</p>
+
+<p align="center"><sub>The same page on a desktop, an unfolded tri-fold and a phone. The hosts shown are made up.</sub></p>
+
 ## Features
 
 - **Remote desktop** in the browser — multi-monitor picker, live resolution switching (with optional auto-fit), remote-cursor overlay, clipboard sync, file transfer, an on-screen keyboard for phones/tablets, and an opt-in H.264 codec with JPEG-tile fallback.
 - **Terminal** — a real shell in the browser: `bash`/`$SHELL` on Linux/macOS, **PowerShell** on Windows (ConPTY).
+- **A dashboard you can read at a glance** — a live map of the fleet, a feed of what just changed, and a launcher (`Ctrl K`) that jumps to any host or action; laid out for phones and folding tablets as well as desktops.
 - **Monitoring** — live metrics with historical graphs, top processes, and threshold alerts with notifications.
 - **Actions** — kill or restart a process, start/stop/restart a service, run one-off commands, and schedule scripts.
 - **Patching** — check, install, and reboot for OS updates from the host panel: `apt`/`dnf` on Linux and the built-in Windows Update agent on Windows (software updates only; drivers are left alone).
