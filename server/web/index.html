@@ -2,82 +2,184 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>autormm — dashboard</title>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="manifest" href="/manifest.webmanifest">
-  <meta name="theme-color" content="#12141a">
+  <meta name="theme-color" content="#04060c">
   <link rel="icon" href="/static/icons/icon-192.png">
   <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
-<body>
-  <!-- Gradient defs referenced by every sparkline on the page. Defining them
-       once avoids repeating an id in each card's SVG. -->
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-    <linearGradient id="sparkfill" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="var(--accent)" stop-opacity=".38"/>
-      <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/>
-    </linearGradient>
-  </defs></svg>
+<body class="deck">
+  <!-- Gradient defs referenced by every sparkline on the page, and the icon
+       set. Defining them once avoids repeating an id in each card's SVG.
+
+       The icons are drawn rather than typed for the reason the OS marks are:
+       an emoji renders as a tofu box wherever the platform lacks the glyph, and
+       a webfont is another asset this hub would have to serve. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="sparkfill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--accent)" stop-opacity=".42"/>
+        <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-script" viewBox="0 0 24 24"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5L19 4M15.5 7.5L18 10M13 10l2 2"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></symbol>
+    <symbol id="i-screen" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/></symbol>
+    <symbol id="i-host" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.8"/><path d="M7.5 7.3h.01M7.5 16.8h.01"/></symbol>
+    <symbol id="i-app" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></symbol>
+    <symbol id="i-device" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="6.5" rx="2"/><path d="M7 16.3h.01M10.5 16.3h.01M12 13V9.5M8.5 6.5a5 5 0 0 1 7 0"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2"/><circle cx="5.5" cy="18.5" r="2.2"/><circle cx="18.5" cy="18.5" r="2.2"/><path d="M12 7.2V12M12 12l-5.2 4.6M12 12l5.2 4.6"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></symbol>
+    <symbol id="i-log" viewBox="0 0 24 24"><path d="M5 6h14M5 10.5h14M5 15h9M5 19.5h6"/></symbol>
+    <symbol id="i-radar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="M12 12l6-6"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 15.5H3z"/><path d="M12 10v4.5M12 17.3h.01"/></symbol>
+  </svg>
+
   <header class="topbar">
-    <div class="brand">autormm<span class="dot">●</span></div>
-    <div class="grow"></div>
-    <!-- autocomplete="off" alone is advisory and Chrome ignores it for fields
-         it believes are a username; the vendor opt-outs are what actually stop
-         1Password and LastPass offering to fill it. No name attribute, since
-         that is another thing the heuristics read. -->
-    <input id="hostSearch" class="hostsearch" type="search" placeholder="Search hosts…"
-           aria-label="Search hosts" autocomplete="off" spellcheck="false"
-           data-1p-ignore data-lpignore="true" data-form-type="other">
-    <div id="summary" class="summary"></div>
-    <select id="tagFilter" class="inv-filter hidden" title="Show only hosts with this tag"></select>
-    <span id="alertBadge" class="alert-badge hidden"></span>
-    <button id="enrollBtn" class="btn primary">＋ Add host</button>
-    <button id="appAdd" class="btn ghost" title="Add a self-hosted app to the dashboard">＋ App</button>
-    <button id="netAdd" class="btn ghost" title="Monitor a device that can't run an agent (switch, printer, appliance)">＋ Device</button>
-    <button id="fleetBtn" class="btn ghost" title="Run an action across many hosts at once">⚡ Fleet</button>
-    <div class="tools">
-      <button id="auditBtn" class="btn ghost" title="Activity — who did what">🕘</button>
-      <button id="scriptsBtn" class="btn ghost" title="Scripts &amp; schedules">📜</button>
-      <button id="updatesBtn" class="btn ghost" title="Check for updates">⟳</button>
-      <button id="acctBtn" class="btn ghost" title="Accounts">👤</button>
-      <button id="tokenBtn" class="btn ghost" title="Set access token">🔑</button>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">autormm</span>
     </div>
+    <!-- Whether the page is still hearing from the hub, said in words. A
+         dashboard that has silently stopped updating looks exactly like a quiet
+         fleet, and this is the difference. -->
+    <span id="linkPill" class="linkpill" role="status" title="Connection to the hub">
+      <i class="lp-dot"></i><span id="linkText">connecting</span>
+    </span>
+    <div class="grow"></div>
+    <!-- A button, not a field: it opens the launcher. The box that narrows the
+         host list lives with the hosts it narrows. -->
+    <button id="palBtn" class="palbtn" title="Jump to a host or an action">
+      <svg class="ic"><use href="#i-search"/></svg>
+      <span>Jump to…</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+    <span id="alertBadge" class="alert-badge hidden"></span>
+    <!-- Three ways to add something, behind one button: side by side they were
+         a third of the bar, and the bar is the first thing to overflow on a
+         tablet. -->
+    <div class="addmenu" id="addMenu">
+      <button id="addToggle" class="btn primary" aria-haspopup="true" aria-expanded="false">
+        <svg class="ic"><use href="#i-plus"/></svg><span>Add</span>
+      </button>
+      <div id="addPop" class="menu-pop hidden" role="menu">
+        <button id="enrollBtn" class="menu-item" role="menuitem">
+          <svg class="ic"><use href="#i-host"/></svg>
+          <span><b>Host</b><small>A machine that runs the agent</small></span>
+        </button>
+        <button id="appAdd" class="menu-item" role="menuitem">
+          <svg class="ic"><use href="#i-app"/></svg>
+          <span><b>App</b><small>Something you self-host with a web page</small></span>
+        </button>
+        <button id="netAdd" class="menu-item" role="menuitem">
+          <svg class="ic"><use href="#i-device"/></svg>
+          <span><b>Device</b><small>A switch, printer or appliance</small></span>
+        </button>
+      </div>
+    </div>
+    <button id="fleetBtn" class="btn ghost" title="Run an action across many hosts at once">
+      <svg class="ic"><use href="#i-bolt"/></svg><span>Fleet</span>
+    </button>
+    <div class="tools">
+      <button id="auditBtn" class="btn ghost icon" title="Activity — who did what" aria-label="Activity"><svg class="ic"><use href="#i-clock"/></svg></button>
+      <button id="scriptsBtn" class="btn ghost icon" title="Scripts &amp; schedules" aria-label="Scripts and schedules"><svg class="ic"><use href="#i-script"/></svg></button>
+      <button id="updatesBtn" class="btn ghost icon" title="Check for updates" aria-label="Updates"><svg class="ic"><use href="#i-refresh"/></svg></button>
+      <button id="acctBtn" class="btn ghost icon" title="Accounts" aria-label="Accounts"><svg class="ic"><use href="#i-user"/></svg></button>
+      <button id="tokenBtn" class="btn ghost icon" title="Sign in / out" aria-label="Sign in or out"><svg class="ic"><use href="#i-key"/></svg></button>
+    </div>
+    <!-- Fills between one poll and the next, so "is this live" has an answer
+         that moves. -->
+    <div class="pollbar" aria-hidden="true"><i id="pollFill"></i></div>
   </header>
 
   <!-- Fleet totals. Every figure here is derived from the same /api/hosts poll
        the cards use, so it costs no extra request and can never disagree with
        the cards below it. -->
   <section id="fleet" class="fleet hidden">
-    <div class="tile" id="tileHosts">
-      <div class="t-label">Hosts</div>
-      <div class="t-val"><span id="fHosts">—</span><span class="t-unit" id="fHostsSub"></span></div>
-      <div class="t-foot" id="fHostsFoot"></div>
+    <!-- The map. Agents dial out to the hub and the hub probes the devices, so
+         a star with the hub in the middle is not a decoration: it is the
+         topology. -->
+    <div class="orbit-panel" id="tileHosts">
+      <div class="orbit-head">
+        <div class="oh-count"><span id="fHosts">—</span><span class="oh-total" id="fHostsSub"></span></div>
+        <div class="oh-text">
+          <div class="t-label">Hosts online</div>
+          <div class="t-foot" id="fHostsFoot"></div>
+        </div>
+        <span class="grow"></span>
+        <div class="legend-dots" aria-hidden="true">
+          <span class="lg ok">online</span><span class="lg warn">alert</span><span class="lg bad">offline</span><span class="lg dev" id="lgDev">device</span>
+        </div>
+        <button id="orbitToggle" class="btn ghost icon" title="Hide the map" aria-expanded="true" aria-controls="orbit">
+          <svg class="ic"><use href="#i-chev"/></svg>
+        </button>
+      </div>
+      <div id="orbit" class="orbit" role="group" aria-label="Fleet map — every host and device, and the hub they report to"></div>
+      <!-- What changed while this page was open. Derived from the difference
+           between one poll and the next, so it needs nothing from the hub. -->
+      <button id="ticker" class="ticker" aria-expanded="false" aria-controls="feed" title="What has changed since this page was opened">
+        <span class="tk-tag"><i></i>Live</span>
+        <span id="tickerLine" class="tk-line">listening…</span>
+        <span id="tickerCount" class="tk-count hidden"></span>
+        <svg class="ic tk-chev"><use href="#i-chev"/></svg>
+      </button>
+      <div id="feed" class="feed hidden" aria-live="polite"></div>
     </div>
-    <div class="tile" id="tileCPU">
-      <div class="t-label">Fleet CPU</div>
-      <div class="t-val"><span id="fCPU">—</span><span class="t-unit">%</span></div>
-      <svg class="t-spark" viewBox="0 0 100 26" preserveAspectRatio="none">
-        <path class="fleetFill" d=""/><polyline class="fleetLine" points=""/>
-      </svg>
-    </div>
-    <div class="tile" id="tileMem">
-      <div class="t-label">Memory</div>
-      <div class="t-val"><span id="fMem">—</span><span class="t-unit" id="fMemTotal"></span></div>
-      <div class="t-bar"><i id="fMemBar"></i></div>
-    </div>
-    <div class="tile" id="tileNet">
-      <div class="t-label">Network</div>
-      <div class="t-val t-net"><span id="fNet">—</span></div>
-      <div class="t-foot" id="fNetFoot"></div>
-    </div>
-    <div class="tile" id="tileAlerts">
-      <div class="t-label">Alerts</div>
-      <div class="t-val"><span id="fAlerts">—</span></div>
-      <div class="t-foot" id="fAlertsFoot"></div>
+
+    <div class="tiles">
+      <div class="tile spark-tile" id="tileCPU">
+        <div class="t-label">Fleet CPU</div>
+        <div class="t-val"><span id="fCPU">—</span><span class="t-unit">%</span></div>
+        <div class="t-foot" id="fCPUFoot"></div>
+        <div class="t-sparkbox">
+          <svg class="t-spark" viewBox="0 0 100 26" preserveAspectRatio="none">
+            <path class="fleetFill" d=""/><polyline class="fleetLine" points=""/>
+          </svg>
+          <i class="spark-head"></i>
+        </div>
+      </div>
+      <div class="tile" id="tileMem">
+        <div class="t-label">Memory</div>
+        <div class="t-val"><span id="fMem">—</span><span class="t-unit" id="fMemTotal"></span></div>
+        <div class="t-foot" id="fMemFoot"></div>
+        <ul class="t-list" id="fMemList"></ul>
+        <div class="t-bar"><i id="fMemBar"></i></div>
+      </div>
+      <div class="tile spark-tile" id="tileNet">
+        <div class="t-label">Network</div>
+        <div class="t-net">
+          <div class="net-row dn"><b>↓</b><span id="fNetDown">—</span><small>/s</small></div>
+          <div class="net-row up"><b>↑</b><span id="fNetUp">—</span><small>/s</small></div>
+        </div>
+        <div class="t-sparkbox">
+          <svg class="t-spark" viewBox="0 0 100 26" preserveAspectRatio="none">
+            <polyline class="netDownLine" points=""/><polyline class="netUpLine" points=""/>
+          </svg>
+        </div>
+      </div>
+      <!-- A tile you can press: the count is a question ("which ones?") and the
+           answer is one tap away. -->
+      <div class="tile tile-btn" id="tileAlerts" role="button" tabindex="0" title="Show only the hosts with something firing">
+        <div class="t-label">Alerts</div>
+        <div class="t-val"><span id="fAlerts">—</span></div>
+        <div class="t-foot" id="fAlertsFoot"></div>
+        <ul class="t-list" id="fAlertsList"></ul>
+        <svg class="ic t-ic"><use href="#i-alert"/></svg>
+      </div>
     </div>
   </section>
 
@@ -91,17 +193,46 @@
        which is what makes them the right thing to put in the sidebar. -->
   <div class="workspace">
     <div class="mainstack">
+      <!-- Everything that narrows the host list, in one row above it. -->
+      <div id="hostBar" class="hostbar hidden">
+        <b class="sec-title">Hosts</b>
+        <div id="stateChips" class="chips" role="group" aria-label="Show hosts by state">
+          <button class="chipbtn active" data-state="">All<i id="cntAll"></i></button>
+          <button class="chipbtn" data-state="online">Online<i id="cntOnline"></i></button>
+          <button class="chipbtn" data-state="offline">Offline<i id="cntOffline"></i></button>
+          <button class="chipbtn" data-state="alert">Alerts<i id="cntAlert"></i></button>
+        </div>
+        <select id="tagFilter" class="inv-filter hidden" title="Show only hosts with this tag"></select>
+        <span class="grow"></span>
+        <div id="summary" class="summary"></div>
+        <!-- autocomplete="off" alone is advisory and Chrome ignores it for
+             fields it believes are a username; the vendor opt-outs are what
+             actually stop 1Password and LastPass offering to fill it. No name
+             attribute, since that is another thing the heuristics read. -->
+        <input id="hostSearch" class="hostsearch" type="search" placeholder="Filter hosts…"
+               aria-label="Filter hosts" autocomplete="off" spellcheck="false"
+               data-1p-ignore data-lpignore="true" data-form-type="other">
+      </div>
+
       <main id="grid" class="grid"></main>
+
+      <div id="empty" class="empty hidden">
+        <div class="empty-mark" aria-hidden="true"></div>
+        <p id="emptyMsg">No hosts have connected yet.</p>
+        <p class="muted" id="emptyHint">Install the agent on a host and point it at this server.</p>
+        <button id="emptyAdd" class="btn primary hidden"><svg class="ic"><use href="#i-plus"/></svg><span>Add your first host</span></button>
+        <button id="emptyClear" class="btn hidden">Clear filters</button>
+      </div>
 
       <section id="netSection" class="netsec panel hidden">
         <div class="netsec-head">
           <b>Network devices</b>
           <span id="netSummary" class="muted"></span>
           <span class="grow"></span>
-          <button id="topoBtn" class="btn ghost" title="How everything is connected">Map</button>
-          <button id="trafficBtn" class="btn ghost" title="Which ports are carrying the traffic right now">Traffic</button>
-          <button id="syslogBtn" class="btn ghost" title="What the devices are saying — syslog">Logs</button>
-          <button id="discoverBtn" class="btn ghost" title="Find devices on the hub's networks">Discover</button>
+          <button id="topoBtn" class="btn ghost" title="How everything is connected"><svg class="ic"><use href="#i-map"/></svg><span>Map</span></button>
+          <button id="trafficBtn" class="btn ghost" title="Which ports are carrying the traffic right now"><svg class="ic"><use href="#i-pulse"/></svg><span>Traffic</span></button>
+          <button id="syslogBtn" class="btn ghost" title="What the devices are saying — syslog"><svg class="ic"><use href="#i-log"/></svg><span>Logs</span></button>
+          <button id="discoverBtn" class="btn ghost" title="Find devices on the hub's networks"><svg class="ic"><use href="#i-radar"/></svg><span>Discover</span></button>
         </div>
         <div id="netGrid" class="netgrid"></div>
       </section>
@@ -114,12 +245,6 @@
       </div>
       <div id="appGrid" class="netgrid"></div>
     </section>
-  </div>
-
-  <div id="empty" class="empty hidden">
-    <p id="emptyMsg">No hosts have connected yet.</p>
-    <p class="muted" id="emptyHint">Install the agent on a host and point it at this server.</p>
-    <button id="emptyClear" class="btn hidden">Clear filters</button>
   </div>
 
   <div id="modal" class="modal hidden">
@@ -521,26 +646,51 @@
         <button class="card-unenroll hidden" title="Uninstall the agent and remove this host">⏏</button>
         <button class="card-del hidden" title="Remove this host">✕</button>
       </div>
-      <!-- Metrics come before the alert chips so that CPU/MEM sit at the same
+      <!-- Vitals come before the alert chips so that CPU/MEM sit at the same
            height on every card. With the chips above them, one alerting host
-           pushed its bars down and the whole grid read as misaligned. -->
-      <div class="metrics">
-        <div class="metric"><label>CPU</label><div class="bar"><i class="cpu"></i></div><span class="cpuVal val"></span></div>
-        <div class="metric"><label>MEM</label><div class="bar"><i class="mem"></i></div><span class="memVal val"></span></div>
+           pushed its readings down and the whole grid read as misaligned.
+
+           Dials rather than rails: the figure is the thing being read, and a
+           ring puts it in the middle of its own gauge instead of off to one
+           side of it. pathLength makes the arc's length a percentage, so the
+           script never has to know the circle's circumference. -->
+      <div class="vitals">
+        <div class="dial">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <circle class="d-track" cx="24" cy="24" r="20"/>
+            <circle class="d-arc cpu" cx="24" cy="24" r="20" pathLength="100"/>
+          </svg>
+          <span class="d-val cpuVal"></span>
+          <label class="cpuLabel">CPU</label>
+        </div>
+        <div class="dial">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <circle class="d-track" cx="24" cy="24" r="20"/>
+            <circle class="d-arc mem" cx="24" cy="24" r="20" pathLength="100"/>
+          </svg>
+          <span class="d-val memVal"></span>
+          <label>MEM</label>
+        </div>
+        <div class="sparkcol">
+          <div class="sparkbox">
+            <svg class="spark" viewBox="0 0 100 24" preserveAspectRatio="none">
+              <path class="cpuSparkFill" d=""/><polyline class="cpuSpark" points=""/>
+            </svg>
+            <i class="spark-head"></i>
+          </div>
+          <div class="card-net"><span class="netDown"></span><span class="netUp"></span></div>
+        </div>
       </div>
       <!-- Populated only for hosts that report a GPU; absent everywhere else. -->
       <div class="metrics gpu-metrics hidden"></div>
-      <svg class="spark" viewBox="0 0 100 24" preserveAspectRatio="none">
-        <path class="cpuSparkFill" d=""/><polyline class="cpuSpark" points=""/>
-      </svg>
       <div class="alerts"></div>
       <div class="details muted"></div>
       <!-- Actions in a footer rather than beside the name: at this column width
            they left the hostname about ten characters, so every card read as
            "workshop-m…". -->
       <div class="card-actions">
-        <button class="btn term" disabled>Terminal</button>
-        <button class="btn remote" disabled>Remote</button>
+        <button class="btn term" disabled><svg class="ic"><use href="#i-terminal"/></svg><span>Terminal</span></button>
+        <button class="btn remote" disabled><svg class="ic"><use href="#i-screen"/></svg><span>Remote</span></button>
       </div>
     </article>
   </template>
@@ -800,7 +950,7 @@
       </div>
       <div id="loginForgotBox" class="muted hidden" style="margin-top:8px;font-size:12px;line-height:1.5">
         <b>Have the admin token?</b> Choose <i>Use an access token</i> above, sign
-        in, then open <b>👤 Accounts</b> and set a new password — no reset needed.<br>
+        in, then open <b>Accounts</b> and set a new password — no reset needed.<br>
         <b>Lost the token too?</b> On the hub run <code>autormm-server reset</code> —
         it wipes all accounts and rotates the enrollment token, so <b>every host
         must be re-added</b>. A last resort.
@@ -808,8 +958,36 @@
     </div>
   </div>
 
+  <!-- The launcher: every host and every action, behind one keystroke. On a
+       phone it is also the menu, because a bar of nine buttons does not fit
+       and a list of nine rows does. -->
+  <div id="palette" class="palette hidden" role="dialog" aria-modal="true" aria-label="Jump to a host or an action">
+    <div class="pal-card">
+      <div class="pal-in">
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input id="palInput" type="search" placeholder="Jump to a host or an action…"
+               aria-label="Jump to a host or an action" autocomplete="off" spellcheck="false"
+               autocapitalize="off" data-1p-ignore data-lpignore="true" data-form-type="other">
+        <button id="palClose" class="pal-esc" title="Close">esc</button>
+      </div>
+      <div id="palList" class="pal-list" role="listbox"></div>
+      <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>
+    </div>
+  </div>
+
+  <!-- Thumb reach. On a phone the top of the screen is the far end of it, so
+       the things reached for most sit along the bottom instead. -->
+  <nav id="dock" class="dock" aria-label="Quick actions">
+    <button data-dock="add"><svg class="ic"><use href="#i-plus"/></svg><span>Add</span></button>
+    <button data-dock="fleet"><svg class="ic"><use href="#i-bolt"/></svg><span>Fleet</span></button>
+    <button data-dock="menu" class="dock-main" aria-label="Menu and search"><svg class="ic"><use href="#i-menu"/></svg><span>Menu</span></button>
+    <button data-dock="scripts"><svg class="ic"><use href="#i-script"/></svg><span>Scripts</span></button>
+    <button data-dock="audit"><svg class="ic"><use href="#i-clock"/></svg><span>Activity</span></button>
+  </nav>
+
   <script src="/static/app.js"></script>
   <script src="/static/scriptlib.js"></script>
   <script src="/static/scripts.js"></script>
+  <script src="/static/deck.js"></script>
 </body>
 </html>

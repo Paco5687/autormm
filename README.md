@@ -83,9 +83,9 @@ agents use (it's baked into the Add-host command for you). Both are saved to
 **2. Open the dashboard.** Go to `http://<hub-ip>:8765`. A fresh hub greets you
 with a **setup screen** — create your admin username + password and you're in.
 (Passwords are argon2id-hashed on the hub. You can also sign in with the admin
-token any time via **🔑 → Use an access token**.)
+token any time via the **key** button **→ Use an access token**.)
 
-**3. Add a host.** Click **＋ Add host** and copy the one-liner for the machine's
+**3. Add a host.** Click **Add → Host** and copy the one-liner for the machine's
 OS. Run it on that machine — it downloads the agent *from your hub* and connects
 it. No file hunting, no tokens to copy by hand.
 
@@ -103,7 +103,7 @@ starts at logon, no admin, no scheduled task); on Linux it's a systemd service.
 
 Because the tray agent runs as the logged-in user, it can't touch system
 services. For those, install the optional **elevated helper** once from an
-administrator PowerShell (the command is in **Add host**) — it adds a LocalSystem
+administrator PowerShell (the command is in **Add → Host**) — it adds a LocalSystem
 service that the hub routes admin actions to, while the tray keeps doing
 screen, input, and terminal:
 
@@ -258,7 +258,7 @@ autormm-client script runs --host web01               # run history
 autormm-client script list | schedules | rm | unschedule
 ```
 
-The dashboard's **📜 Scripts** panel does the same: edit scripts, run them on a
+The dashboard's **Scripts** panel does the same: edit scripts, run them on a
 host, manage cron schedules, and browse recent runs. Scheduling uses standard
 5-field cron and fires with one-minute granularity.
 

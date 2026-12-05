@@ -160,7 +160,7 @@ document.getElementById('acctSave').addEventListener('click', async () => {
   if (!r.ok) { err.textContent = await r.text(); return; }
   document.getElementById('acctUser').value = '';
   document.getElementById('acctPass').value = '';
-  err.style.color = '#3fb950'; err.textContent = 'Saved.';
+  err.style.color = '#2df5a3'; err.textContent = 'Saved.';
   setTimeout(() => { err.style.color = ''; err.textContent = ''; }, 2000);
   loadAccounts();
 });
@@ -281,17 +281,39 @@ function fmtUptime(s) {
   return `${m}m`;
 }
 
+let drawn = false; // the hub has answered at least once
 async function poll() {
   if (!token()) { if (loginModal.classList.contains('hidden')) showLogin(); return; }
+  const began = performance.now();
+  let hosts;
   try {
     const res = await fetch('/api/hosts', { headers: { Authorization: 'Bearer ' + token() } });
     if (res.status === 401) { localStorage.removeItem(TOKEN_KEY); showLogin(); return; }
-    const hosts = await res.json();
-    render(hosts || []);
-    fetchAlerts();
+    hosts = await res.json();
   } catch (e) {
     summaryEl.textContent = 'connection error';
+    linkState(false);
+    // Before the first answer there is nothing on the page to go stale, and a
+    // blank screen says less than the reason for it.
+    if (!drawn) {
+      emptyEl.classList.remove('hidden');
+      document.getElementById('emptyMsg').textContent = 'Can\u2019t reach the hub.';
+      document.getElementById('emptyHint').textContent = 'Trying again every few seconds.';
+    }
+    return;
   }
+  // Outside the try on purpose. Drawing used to share it with the request, so
+  // a fault in the page was reported as the hub being unreachable — the one
+  // thing it certainly was not, having just answered.
+  linkState(true, performance.now() - began);
+  render(hosts || []);
+  fetchAlerts();
+}
+
+// Whether the hub is answering, for the parts of the page that show it. The
+// deck script loads after this one, so it is looked up rather than assumed.
+function linkState(ok, ms) {
+  if (window.deck) window.deck.link(ok, ms);
 }
 
 async function fetchAlerts() {
@@ -343,6 +365,7 @@ function refreshTagFilter(hosts) {
 
 function render(allHosts) {
   lastHosts = allHosts;
+  drawn = true;
   loadNetChecks();
   refreshTagFilter(allHosts);
   let hosts = tagFilter
@@ -353,19 +376,25 @@ function render(allHosts) {
       `${h.hostname || ''} ${h.platform || h.os || ''} ${hostTags(h).join(' ')}`
         .toLowerCase().includes(hostQuery));
   }
+  if (stateFilter) hosts = hosts.filter(h => hostState(h) === stateFilter || (stateFilter === 'online' && h.online));
+  refreshStateChips(allHosts);
   // Totals describe the whole fleet, not the current filter — otherwise the
   // strip would quietly stop counting an offline host the moment you searched.
   renderFleet(allHosts);
   // "No hosts have connected yet" is wrong and alarming when the real answer is
   // "your filter matches nothing" — which is exactly what a stray autofill in
   // the search box produces.
-  const filtered = !!(hostQuery || tagFilter);
+  const filtered = !!(hostQuery || tagFilter || stateFilter);
   emptyEl.classList.toggle('hidden', hosts.length > 0);
+  // The filters have nothing to narrow on a hub with no hosts at all.
+  document.getElementById('hostBar').classList.toggle('hidden', allHosts.length === 0);
+  document.getElementById('emptyAdd').classList.toggle('hidden', filtered);
   document.getElementById('emptyMsg').textContent = filtered
     ? 'No hosts match this filter.'
     : 'No hosts have connected yet.';
   document.getElementById('emptyHint').textContent = filtered
-    ? [hostQuery && `search "${hostQuery}"`, tagFilter && `tag "${tagFilter}"`]
+    ? [hostQuery && `search "${hostQuery}"`, tagFilter && `tag "${tagFilter}"`,
+        stateFilter && STATE_NAMES[stateFilter]]
         .filter(Boolean).join(' · ')
     : 'Install the agent on a host and point it at this server.';
   document.getElementById('emptyClear').classList.toggle('hidden', !filtered);
@@ -390,6 +419,9 @@ function render(allHosts) {
       grid.appendChild(el);
     }
     el.style.order = i;
+    // Read by the stylesheet to stagger the cards in on first paint.
+    el.style.setProperty('--i', i);
+    el.dataset.agent = h.agent_id;
     updateCard(el, h);
   }
   for (const [id, el] of cards) {
@@ -397,6 +429,68 @@ function render(allHosts) {
   }
   layoutGrid();
   if (detail.agent) refreshDetailLive();
+  // The whole fleet, not the filtered view: the map shows everything the hub
+  // can see, and the feed must not report a host as gone because it was
+  // filtered out.
+  if (window.deck) window.deck.hosts(allHosts);
+}
+
+// ---- filter by state ----
+//
+// The three things a host can be, as far as someone scanning a fleet cares:
+// fine, complaining, or gone. Not remembered across reloads — a filter that
+// outlives the reason it was set hides hosts from someone who has forgotten it
+// is on, which is how the tag filter once made a dashboard look empty.
+let stateFilter = '';
+const STATE_NAMES = { online: 'online', offline: 'offline', alert: 'alerting' };
+
+function hostState(h) {
+  if (!h.online) return 'offline';
+  return (h.alerts || []).length ? 'alert' : 'online';
+}
+
+function setStateFilter(v) {
+  stateFilter = v;
+  if (lastHosts) render(lastHosts);
+}
+
+function refreshStateChips(hosts) {
+  const n = { online: 0, offline: 0, alert: 0 };
+  for (const h of hosts) {
+    n[hostState(h)]++;
+    // An alerting host is still an online one.
+    if (hostState(h) === 'alert') n.online++;
+  }
+  setText('cntAll', String(hosts.length));
+  setText('cntOnline', String(n.online));
+  setText('cntOffline', String(n.offline));
+  setText('cntAlert', String(n.alert));
+  for (const b of document.querySelectorAll('#stateChips .chipbtn')) {
+    const st = b.dataset.state;
+    b.classList.toggle('active', st === stateFilter);
+    b.setAttribute('aria-pressed', st === stateFilter ? 'true' : 'false');
+    b.classList.toggle('has', !!n[st]);
+  }
+  document.getElementById('tileAlerts').classList.toggle('on', stateFilter === 'alert');
+}
+
+document.getElementById('stateChips').addEventListener('click', e => {
+  const b = e.target.closest('.chipbtn');
+  if (b) setStateFilter(b.dataset.state);
+});
+
+// The alerts tile answers its own question: pressing the count shows the hosts
+// it is counting, and pressing it again puts the fleet back.
+{
+  const tile = document.getElementById('tileAlerts');
+  const go = () => {
+    setStateFilter(stateFilter === 'alert' ? '' : 'alert');
+    document.getElementById('hostBar').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  tile.addEventListener('click', go);
+  tile.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
+  });
 }
 
 // Simple monochrome marks rather than an icon font or emoji: emoji render as a
@@ -426,6 +520,7 @@ function fmtAgo(ts) {
 const fleetEl = document.getElementById('fleet');
 let fleetHist = [];
 let fleetSampled = 0;
+const netHist = { rx: [], tx: [] };
 
 function renderFleet(hosts) {
   fleetEl.classList.toggle('hidden', hosts.length === 0);
@@ -433,7 +528,7 @@ function renderFleet(hosts) {
   const live = hosts.filter(h => h.online && h.metrics);
   const online = hosts.filter(h => h.online).length;
 
-  setText('fHosts', String(online));
+  tweenNum(document.getElementById('fHosts'), online, v => String(Math.round(v)));
   setText('fHostsSub', ` / ${hosts.length}`);
   const down = hosts.length - online;
   setText('fHostsFoot', down ? `${down} offline` : 'all reporting');
@@ -441,7 +536,13 @@ function renderFleet(hosts) {
 
   // A mean across hosts, which is the figure that answers "is the fleet busy".
   const cpu = live.length ? live.reduce((a, h) => a + h.metrics.cpu_percent, 0) / live.length : 0;
-  setText('fCPU', cpu.toFixed(0));
+  tweenNum(document.getElementById('fCPU'), cpu, v => v.toFixed(0));
+  // Which machine is doing the work. A fleet average of 20% reads the same
+  // whether every host is at 20 or one of them is pinned.
+  const busiest = live.reduce((a, h) => (!a || h.metrics.cpu_percent > a.metrics.cpu_percent ? h : a), null);
+  setText('fCPUFoot', busiest
+    ? `busiest ${busiest.hostname || busiest.agent_id} ${busiest.metrics.cpu_percent.toFixed(0)}%`
+    : 'no hosts reporting');
   // Seeded from the per-host histories the hosts already send, so the trace is
   // there on the first paint. Accumulating only from live polls left the tile
   // showing a flat line along the bottom for the first minute after a reload,
@@ -451,7 +552,8 @@ function renderFleet(hosts) {
   // in the search box, which would otherwise stuff the trace with duplicates of
   // whatever the fleet happened to be doing while someone was typing.
   const now = Date.now();
-  if (now - fleetSampled >= 2500) {
+  const sampled = now - fleetSampled >= 2500;
+  if (sampled) {
     fleetSampled = now;
     fleetHist.push(cpu);
     if (fleetHist.length > 60) fleetHist.shift();
@@ -467,16 +569,57 @@ function renderFleet(hosts) {
   const memBar = document.getElementById('fMemBar');
   memBar.style.width = memPct.toFixed(1) + '%';
   memBar.classList.toggle('hot', memPct >= 85);
+  setText('fMemFoot', total ? `${memPct.toFixed(0)}% in use · ${live.length} host${live.length === 1 ? '' : 's'}` : '');
 
   const rx = live.reduce((a, h) => a + (h.metrics.net_recv || 0), 0);
   const tx = live.reduce((a, h) => a + (h.metrics.net_sent || 0), 0);
-  setText('fNet', `↓${fmtBytes(rx)}  ↑${fmtBytes(tx)}`);
-  setText('fNetFoot', 'per second, all hosts');
+  setText('fNetDown', fmtBytes(rx));
+  setText('fNetUp', fmtBytes(tx));
+  // Both traces share one scale, so the taller line is the bigger number. The
+  // hosts send no network history, so unlike CPU this one starts empty and
+  // fills as the page is watched.
+  if (sampled) {
+    netHist.rx.push(rx); netHist.tx.push(tx);
+    if (netHist.rx.length > 60) { netHist.rx.shift(); netHist.tx.shift(); }
+  }
+  const peak = Math.max(1, ...netHist.rx, ...netHist.tx);
+  sparkline(document.querySelector('.netDownLine'), netHist.rx.map(v => (v / peak) * 92), null, 26);
+  sparkline(document.querySelector('.netUpLine'), netHist.tx.map(v => (v / peak) * 92), null, 26);
 
   const alerting = hosts.reduce((a, h) => a + (h.alerts || []).length, 0);
-  setText('fAlerts', String(alerting));
-  setText('fAlertsFoot', alerting ? 'conditions firing' : 'nothing firing');
+  tweenNum(document.getElementById('fAlerts'), alerting, v => String(Math.round(v)));
+  setText('fAlertsFoot', alerting ? `condition${alerting === 1 ? '' : 's'} firing` : 'nothing firing');
+  // Which ones, where the tile is tall enough to name them. Host first, since
+  // "disk full" is not news until you know whose disk.
+  const firing = hosts.flatMap(h => (h.alerts || []).map(a => [h.hostname || h.agent_id, a]));
+  fillTileList('fAlertsList', firing.map(([who, what]) => [who, what]), 4);
+  // And the hosts closest to running out of memory, fullest first.
+  const tight = [...live].sort((a, b) => b.metrics.mem_percent - a.metrics.mem_percent)
+    .map(h => [h.hostname || h.agent_id, h.metrics.mem_percent.toFixed(0) + '%']);
+  fillTileList('fMemList', tight, 3);
   document.getElementById('tileAlerts').classList.toggle('t-bad', alerting > 0);
+}
+
+// A few named lines under a tile's headline figure. Built with textContent:
+// host names and alert text are both things a host reported.
+function fillTileList(id, rows, max) {
+  const ul = document.getElementById(id);
+  if (!ul) return;
+  ul.textContent = '';
+  for (const [who, what] of rows.slice(0, max)) {
+    const li = document.createElement('li');
+    const b = document.createElement('b');
+    b.textContent = who;
+    li.append(b, ' ' + what);
+    li.title = `${who} — ${what}`;
+    ul.appendChild(li);
+  }
+  if (rows.length > max) {
+    const li = document.createElement('li');
+    li.className = 'more';
+    li.textContent = `+${rows.length - max} more`;
+    ul.appendChild(li);
+  }
 }
 
 // Mean CPU across hosts at each point in time. Histories can differ in length,
@@ -499,6 +642,31 @@ function averageHistories(hosts) {
 }
 
 function setText(id, v) { const el = document.getElementById(id); if (el) el.textContent = v; }
+
+// Counts a figure from where it was to where it is, so a change is seen
+// happening rather than discovered afterwards.
+//
+// The timer is not belt and braces. requestAnimationFrame does not fire in a
+// background tab, and does not fire at all in some headless browsers, and a
+// figure left half-way between two readings is a wrong number on a dashboard.
+// Whatever the frames do, the final value lands.
+const STILL = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function tweenNum(el, to, fmt) {
+  if (!el) return;
+  const from = el._num;
+  el._num = to;
+  cancelAnimationFrame(el._raf);
+  clearTimeout(el._settle);
+  if (from === undefined || from === to || STILL || document.hidden) { el.textContent = fmt(to); return; }
+  const t0 = performance.now(), dur = 520;
+  const step = now => {
+    const p = Math.min(1, (now - t0) / dur);
+    el.textContent = fmt(from + (to - from) * (1 - Math.pow(1 - p, 3)));
+    if (p < 1) el._raf = requestAnimationFrame(step);
+  };
+  el._raf = requestAnimationFrame(step);
+  el._settle = setTimeout(() => { cancelAnimationFrame(el._raf); el.textContent = fmt(to); }, dur + 120);
+}
 
 // Chooses a column count that fills its rows evenly.
 //
@@ -628,13 +796,24 @@ function updateCard(el, h) {
   el.classList.toggle('nodata', !m);
   const cpu = m ? m.cpu_percent : 0;
   const mem = m ? m.mem_percent : 0;
-  setBar(el.querySelector('.cpu'), cpu);
-  setBar(el.querySelector('.mem'), mem);
-  el.querySelector('.cpuVal').textContent = m ? cpu.toFixed(0) + '%' : '—';
+  setDial(el.querySelector('.d-arc.cpu'), cpu);
+  setDial(el.querySelector('.d-arc.mem'), mem);
+  const pct = v => v.toFixed(0) + '%';
+  if (m) {
+    tweenNum(el.querySelector('.cpuVal'), cpu, pct);
+    tweenNum(el.querySelector('.memVal'), mem, pct);
+  } else {
+    for (const c of ['.cpuVal', '.memVal']) { const v = el.querySelector(c); v._num = undefined; v.textContent = '—'; }
+  }
   // Temperature next to load, for the hosts that can report it.
-  const cpuLabel = el.querySelector('.metric label');
+  const cpuLabel = el.querySelector('.cpuLabel');
   if (cpuLabel) cpuLabel.textContent = (m && m.cpu_temp_c) ? `CPU ${Math.round(m.cpu_temp_c)}°` : 'CPU';
-  el.querySelector('.memVal').textContent = m ? mem.toFixed(0) + '%' : '—';
+  // What the host is moving right now, where it can be read without opening
+  // anything. The unit is in the tooltip: "/s" twice was a fifth of the row.
+  const dn = el.querySelector('.netDown'), up = el.querySelector('.netUp');
+  dn.textContent = m ? '↓ ' + fmtBytes(m.net_recv) : '';
+  up.textContent = m ? '↑ ' + fmtBytes(m.net_sent) : '';
+  dn.parentNode.title = m ? `receiving ${fmtBytes(m.net_recv)}/s, sending ${fmtBytes(m.net_sent)}/s` : '';
 
   renderGPUs(el.querySelector('.gpu-metrics'), (m && m.gpus) || []);
 
@@ -735,11 +914,27 @@ function setBar(el, pct) {
   el.classList.toggle('hot', pct >= 85);
 }
 
+// A ring gauge. The circle carries pathLength="100", so the dash is simply the
+// percentage and nothing here needs to know how big the ring is drawn.
+function setDial(arc, pct) {
+  if (!arc) return;
+  const v = Math.max(0, Math.min(100, pct || 0));
+  arc.style.strokeDasharray = `${v.toFixed(1)} 100`;
+  // Three bands, the same on every gauge on the page: fine, worth a look,
+  // and the threshold the bars have always turned red at.
+  arc.classList.toggle('hot', v >= 85);
+  arc.classList.toggle('warm', v >= 70 && v < 85);
+  arc.classList.toggle('zero', v < 0.5);
+}
+
 // Draws the line and, when given a path element, the area beneath it. The fill
 // is what makes a 24px-tall trace legible at a glance — a hairline alone reads
 // as decoration.
 function sparkline(poly, data, fill, h) {
   h = h || 24;
+  // The point of light on the newest sample, where the markup provides one.
+  const head = poly.ownerSVGElement.parentNode.querySelector(':scope > .spark-head');
+  if (head) head.classList.toggle('on', data.length > 1);
   if (!data.length) {
     poly.setAttribute('points', '');
     if (fill) fill.setAttribute('d', '');
@@ -751,6 +946,7 @@ function sparkline(poly, data, fill, h) {
     h - (Math.max(0, Math.min(100, v)) / 100) * h,
   ]);
   poly.setAttribute('points', xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '));
+  if (head) head.style.setProperty('--y', ((xy[n - 1][1] / h) * 100).toFixed(1) + '%');
   if (fill) {
     const d = `M0,${h} ` + xy.map(([x, y]) => `L${x.toFixed(1)},${y.toFixed(1)}`).join(' ') + ` L100,${h} Z`;
     fill.setAttribute('d', d);
@@ -1257,12 +1453,12 @@ function renderCharts(enabled, pts) {
   const sent = pts.map(p => ({ ts: p.ts, v: p.net_sent }));
   const netMax = Math.max(1, ...recv.map(p => p.v), ...sent.map(p => p.v));
   mCharts.innerHTML = [
-    chart('CPU', [{ color: '#4aa8ff', data: cpu }], 100, v => v.toFixed(0) + '%'),
-    chart('Memory', [{ color: '#3fb950', data: mem }], 100, v => v.toFixed(0) + '%'),
-    chart('Disk (busiest)', [{ color: '#d29922', data: disk }], 100, v => v.toFixed(0) + '%'),
+    chart('CPU', [{ color: '#36e0ff', data: cpu }], 100, v => v.toFixed(0) + '%'),
+    chart('Memory', [{ color: '#8a7dff', data: mem }], 100, v => v.toFixed(0) + '%'),
+    chart('Disk (busiest)', [{ color: '#ffb648', data: disk }], 100, v => v.toFixed(0) + '%'),
     chart('Network', [
-      { color: '#4aa8ff', data: recv, label: '↓ recv' },
-      { color: '#f778ba', data: sent, label: '↑ sent' },
+      { color: '#36e0ff', data: recv, label: '↓ recv' },
+      { color: '#8a7dff', data: sent, label: '↑ sent' },
     ], netMax, v => fmtBytes(v) + '/s'),
   ].join('');
 }
@@ -1282,7 +1478,7 @@ function chart(title, series, max, fmt) {
     const pts = s.data.map(p => `${xf(p.ts).toFixed(1)},${yf(p.v).toFixed(1)}`).join(' ');
     if (i === 0) {
       const first = xf(s.data[0].ts).toFixed(1), last = xf(s.data[s.data.length - 1].ts).toFixed(1);
-      body += `<path d="M${first},${H - pad} L ${pts} L ${last},${H - pad} Z" fill="${s.color}" opacity="0.12"/>`;
+      body += `<path d="M${first},${H - pad} L ${pts} L ${last},${H - pad} Z" fill="${s.color}" opacity="0.16"/>`;
     }
     body += `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
   });
@@ -1968,8 +2164,10 @@ document.getElementById('emptyClear').addEventListener('click', () => {
   tagFilter = '';
   localStorage.removeItem('autormm_tagfilter');
   tagFilterEl.value = '';
+  stateFilter = '';
   if (lastHosts) render(lastHosts);
 });
+document.getElementById('emptyAdd').addEventListener('click', openEnroll);
 
 document.getElementById('hostSearch').addEventListener('input', (e) => {
   hostQuery = e.target.value.trim().toLowerCase();
@@ -2001,6 +2199,7 @@ async function loadNetChecks() {
   list = list || [];
   renderMonitorSection('app', list.filter(c => c.kind === 'app'));
   renderMonitorSection('net', list.filter(c => c.kind !== 'app'));
+  if (window.deck) window.deck.checks(list);
 }
 
 function renderMonitorSection(which, list) {
@@ -2029,6 +2228,8 @@ function renderMonitorSection(which, list) {
   for (const c of ordered) {
     const el = document.createElement('div');
     el.className = 'netcard';
+    // So the map can point at the card for the device it drew.
+    el.dataset.check = c.id;
 
     const dot = document.createElement('span');
     dot.className = 'status ' + (c.checked ? (c.up ? 'online' : 'offline') : '');
