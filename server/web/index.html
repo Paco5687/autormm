@@ -646,6 +646,19 @@
         <button class="card-unenroll hidden" title="Uninstall the agent and remove this host">⏏</button>
         <button class="card-del hidden" title="Remove this host">✕</button>
       </div>
+      <!-- Actions on their own row rather than beside the name: at this column
+           width they left the hostname about ten characters, so every card read
+           as "workshop-m…".
+
+           Directly under the name rather than at the foot. A card's height
+           depends on what its host reports, so at the foot the buttons of the
+           first row landed just under the fold on a tablet, and behind the dock
+           on a phone: the thing most often wanted was the one thing that needed
+           a scroll. Up here they are on screen whenever the card's name is. -->
+      <div class="card-actions">
+        <button class="btn term" disabled><svg class="ic"><use href="#i-terminal"/></svg><span>Terminal</span></button>
+        <button class="btn remote" disabled><svg class="ic"><use href="#i-screen"/></svg><span>Remote</span></button>
+      </div>
       <!-- Vitals come before the alert chips so that CPU/MEM sit at the same
            height on every card. With the chips above them, one alerting host
            pushed its readings down and the whole grid read as misaligned.
@@ -685,13 +698,6 @@
       <div class="metrics gpu-metrics hidden"></div>
       <div class="alerts"></div>
       <div class="details muted"></div>
-      <!-- Actions in a footer rather than beside the name: at this column width
-           they left the hostname about ten characters, so every card read as
-           "workshop-m…". -->
-      <div class="card-actions">
-        <button class="btn term" disabled><svg class="ic"><use href="#i-terminal"/></svg><span>Terminal</span></button>
-        <button class="btn remote" disabled><svg class="ic"><use href="#i-screen"/></svg><span>Remote</span></button>
-      </div>
     </article>
   </template>
 
