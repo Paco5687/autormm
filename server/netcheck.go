@@ -139,9 +139,13 @@ type NetStatus struct {
 	Cert      *CertInfo `json:"cert,omitempty"`
 	Up        bool      `json:"up"`
 	LatencyMs float64   `json:"latency_ms,omitempty"`
-	Since     time.Time `json:"since"` // when the current state began
-	Checked   time.Time `json:"checked"`
-	Error     string    `json:"error,omitempty"`
+	// Both are left out until the first probe. A zero time still marshals to a
+	// date, and the dashboard reads any date as "checked" — so every device
+	// was drawn as unreachable from a hub restart until the first round of
+	// probes came back, which is most of a minute.
+	Since   time.Time `json:"since,omitzero"` // when the current state began
+	Checked time.Time `json:"checked,omitzero"`
+	Error   string    `json:"error,omitempty"`
 }
 
 const (

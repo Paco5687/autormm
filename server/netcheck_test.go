@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"strconv"
 	"testing"
@@ -125,6 +126,41 @@ func TestNetChecksPersist(t *testing.T) {
 	// Never probed yet: reported, but not claimed to be up.
 	if list[0].Up {
 		t.Error("an unprobed check claimed to be up")
+	}
+}
+
+// A check that has not been probed yet must not carry a "checked" time. The
+// dashboard tells "not checked yet" from "down" by whether that field is there,
+// and a zero time is still a date once it is JSON.
+func TestUnprobedCheckHasNoCheckedTime(t *testing.T) {
+	n := newNetChecks(t.TempDir())
+	n.checks["a"] = &NetCheck{ID: "a", Name: "printer", Address: "192.0.2.9", Port: 9100}
+	raw, err := json.Marshal(n.list())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("want one check, got %s", raw)
+	}
+	for _, k := range []string{"checked", "since"} {
+		if v, ok := got[0][k]; ok {
+			t.Errorf("unprobed check reports %q = %v; the page would draw it as unreachable", k, v)
+		}
+	}
+
+	// Once probed, the time is there again.
+	n.state["a"] = &NetStatus{NetCheck: *n.checks["a"], Checked: time.Now(), Since: time.Now()}
+	raw, _ = json.Marshal(n.list())
+	got = nil
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got[0]["checked"]; !ok {
+		t.Errorf("a probed check lost its checked time: %s", raw)
 	}
 }
 

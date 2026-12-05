@@ -2209,7 +2209,13 @@ function renderMonitorSection(which, list) {
   // Hidden entirely when nothing is configured, so a fleet that does not use
   // this never sees an empty shelf.
   section.classList.toggle('hidden', list.length === 0);
-  summary.textContent = list.length ? `${list.filter(c => c.up).length}/${list.length} reachable` : '';
+  // Counted against what has been probed. Straight after a hub restart nothing
+  // has, and "0/13 reachable" is an alarm about devices nobody has looked at.
+  const probed = list.filter(c => c.checked);
+  const waiting = list.length - probed.length;
+  summary.textContent = !list.length ? ''
+    : !probed.length ? 'checking\u2026'
+    : `${probed.filter(c => c.up).length}/${probed.length} reachable` + (waiting ? ` \u00b7 ${waiting} not checked yet` : '');
 
   // Cards that draw bars are taller than ones that do not, and a grid stretches
   // every card in a row to match the tallest. Grouping them puts cards of the
