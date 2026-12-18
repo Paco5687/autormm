@@ -26,6 +26,21 @@ type Encoder interface {
 	Close() error
 }
 
+// LateOutput is implemented by an encoder whose output can arrive after Encode
+// has returned.
+//
+// Encode waits only a fraction of a frame for the unit it was just fed. An
+// encoder that is slower than that — and one that is still starting always is —
+// leaves the unit to be collected by the next call, which is fine while frames
+// keep coming and wrong the moment they stop: a screen that has gone still has
+// no next call, so the last thing that happened on it is never shown. The frame
+// loop asks for Pending whenever it has no new frame to offer.
+type LateOutput interface {
+	// Pending returns whatever has arrived since output was last collected,
+	// each message once, or nil.
+	Pending() [][]byte
+}
+
 // EncoderCaps lists the codecs this host can produce (JPEG-tile always; H.264
 // when ffmpeg is available).
 func EncoderCaps() []string {

@@ -187,11 +187,18 @@ func (e *h264Encoder) Encode(img *image.RGBA, _ bool, _ []image.Rectangle) ([][]
 	// behind, returning late is worse than returning what is ready.
 	e.waitForOutput()
 
+	return e.Pending(), nil
+}
+
+// Pending returns the access units that have arrived and not yet been handed
+// over. Encode ends with it; the frame loop also calls it while the screen is
+// still, which is the only way a unit that missed Encode's short wait gets out.
+func (e *h264Encoder) Pending() [][]byte {
 	e.outMu.Lock()
+	defer e.outMu.Unlock()
 	msgs := e.out
 	e.out = nil
-	e.outMu.Unlock()
-	return msgs, nil
+	return msgs
 }
 
 // waitForOutput blocks until an access unit arrives or a fraction of a frame
@@ -407,9 +414,15 @@ type ffmpegProc struct {
 func ffmpegArgs(w, h, fps int, crf, bitrate, bufsize string) []string {
 	return []string{
 		"-hide_banner", "-loglevel", "error",
-		// Don't let the input layer buffer: every frame should go straight to
-		// the encoder.
-		"-fflags", "nobuffer",
+		// No -fflags nobuffer. It reads as "don't hold frames on the way in",
+		// and what it does is discard the frames ffmpeg reads while identifying
+		// its input instead of keeping them for the encoder. For a raw video
+		// pipe that is the first frame, every time ffmpeg starts: nothing came
+		// out until a second frame went in, and then only that second frame.
+		// Invisible on a busy desktop, where the second frame is 33ms behind;
+		// on a still one — the lock screen — the session opened on a black
+		// canvas until the clock next changed. Measured without it: the first
+		// frame is out ~30ms after it is written, and nothing later is slower.
 		"-f", "rawvideo", "-pixel_format", "rgba",
 		"-video_size", fmt.Sprintf("%dx%d", w, h), "-framerate", strconv.Itoa(fps), "-i", "pipe:0",
 		"-an", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",

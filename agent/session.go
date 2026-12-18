@@ -291,6 +291,17 @@ func (a *Agent) frameLoop(ctx context.Context, write func(int, []byte) error, ca
 		capTook := time.Since(start)
 		if err == capture.ErrNoChange {
 			stats.addIdle()
+			// No new frame is not the same as nothing to send: an encoder that
+			// finished the previous frame after Encode stopped waiting for it
+			// still holds that output, and with the screen still there is no
+			// next Encode to carry it out.
+			if late, ok := encoders.get().(capture.LateOutput); ok {
+				for _, msg := range late.Pending() {
+					if err := write(websocket.BinaryMessage, msg); err != nil {
+						return
+					}
+				}
+			}
 			// Nothing was repainted. The accelerated backend already blocked
 			// waiting for a change, so loop straight back rather than encoding an
 			// identical picture — an idle desktop then costs almost nothing. The

@@ -16,6 +16,22 @@ import (
 
 func captureAvailable() bool { return screenshot.NumActiveDisplays() > 0 }
 
+// errNoFirstFrame is what an accelerated backend returns, once, when it has
+// been (re)built and its first wait produced no picture.
+//
+// Such a backend reports changes, and a screen that is not changing — the lock
+// or sign-in screen, or any screen whose display has gone to sleep — gives it
+// nothing to report. That is correct for every frame but the first: a viewer
+// that has just connected, or just been told the desktop was swapped, has no
+// picture at all yet, and "nothing changed" leaves it on a black canvas until
+// something repaints. The capturer answers this by grabbing the screen the
+// plain way, once.
+var errNoFirstFrame = errors.New("capture: backend has no first frame yet")
+
+// grabScreen is the plain (GDI / X11) full grab. A variable so a test can
+// stand in for a real display.
+var grabScreen = screenshot.CaptureRect
+
 // frameSource is an optional accelerated capture backend. On Windows this is
 // DXGI Desktop Duplication; elsewhere there is none and the GDI path is used
 // directly. grab returns ErrNoChange when the desktop has not been repainted.
@@ -133,18 +149,23 @@ func (c *screenCapturer) Capture() (*image.RGBA, error) {
 	if !onCaptureDesktop(func() {
 		if c.fast != nil {
 			img, err = c.fast.grab(region)
-			if err == nil || err == ErrNoChange {
+			switch err {
+			case nil, ErrNoChange:
 				c.setDirty(c.fast.dirty())
 				return
+			case errNoFirstFrame:
+				// Quiet, not broken: keep the backend and take this one picture
+				// the plain way below.
+			default:
+				log.Printf("capture: accelerated backend failed (%v) -- using GDI from here on", err)
+				c.fast.close()
+				c.fast = nil
 			}
-			log.Printf("capture: accelerated backend failed (%v) -- using GDI from here on", err)
-			c.fast.close()
-			c.fast = nil
 		}
 		// The screenshot path cannot report damage, so the encoder must assume
 		// the whole frame changed.
 		c.setDirty(nil)
-		img, err = screenshot.CaptureRect(region)
+		img, err = grabScreen(region)
 	}) {
 		return nil, errors.New("capture: the desktop thread did not finish the grab")
 	}

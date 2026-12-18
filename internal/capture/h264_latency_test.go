@@ -62,7 +62,6 @@ func TestFFmpegArgsAreLowLatency(t *testing.T) {
 	args := strings.Join(ffmpegArgs(1920, 1080, 30, "24", "4000k", "1000k"), " ")
 	for _, want := range []string{
 		"-tune zerolatency", // no B-frames, no lookahead
-		"-fflags nobuffer",  // don't buffer on the way in
 		"-flags +low_delay", // nor in the codec
 		"-flush_packets 1",  // emit packets as they are produced
 		"-bf 0",             // B-frames would reorder, which is latency by definition
@@ -73,6 +72,12 @@ func TestFFmpegArgsAreLowLatency(t *testing.T) {
 		if !strings.Contains(args, want) {
 			t.Errorf("missing %q from: %s", want, args)
 		}
+	}
+	// -fflags nobuffer looks like it belongs in the list above and must stay
+	// out of it: it makes ffmpeg discard the first frame of every run. See
+	// TestLoneFrameIsEncodedWithoutASecondOne, which measures the consequence.
+	if strings.Contains(args, "nobuffer") {
+		t.Errorf("-fflags nobuffer is back; ffmpeg will swallow the first frame it is fed: %s", args)
 	}
 	// A long GOP: video and input share one TCP connection, so frequent
 	// keyframes stall input behind them.

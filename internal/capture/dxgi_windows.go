@@ -160,6 +160,20 @@ type dxgiSource struct {
 	// last is what changed in the most recent frame, converted to image
 	// coordinates for the encoder. nil means "assume everything".
 	last []image.Rectangle
+	// owed is set when the duplication is (re)built and cleared when it hands
+	// over a picture or admits it has none. See errNoFirstFrame.
+	owed bool
+}
+
+// nothingNew is what grab returns when the duplication has no frame to give:
+// ErrNoChange, except the first time after a (re)build, when the caller has no
+// picture of this desktop at all and must be told to get one another way.
+func (d *dxgiSource) nothingNew() error {
+	if d.owed {
+		d.owed = false
+		return errNoFirstFrame
+	}
+	return ErrNoChange
 }
 
 // dirty reports the regions changed by the last grab.
@@ -199,7 +213,7 @@ func (d *dxgiSource) grab(region image.Rectangle) (*image.RGBA, error) {
 	switch uint32(r) {
 	case 0:
 	case dxgiErrWaitTimeout:
-		return nil, ErrNoChange
+		return nil, d.nothingNew()
 	case dxgiErrAccessLost:
 		// Mode change, desktop switch, or a full-screen app took over. Rebuild
 		// on the next call rather than failing the session.
@@ -216,7 +230,7 @@ func (d *dxgiSource) grab(region image.Rectangle) (*image.RGBA, error) {
 	if info.AccumulatedFrames == 0 || info.LastPresentTime == 0 {
 		release(&resource)
 		d.last = nil
-		return nil, ErrNoChange
+		return nil, d.nothingNew()
 	}
 
 	var tex uintptr
@@ -239,6 +253,7 @@ func (d *dxgiSource) grab(region image.Rectangle) (*image.RGBA, error) {
 	// stale until the next keyframe.
 	rebuilt := d.buf == nil
 	d.convert(mapped, rects)
+	d.owed = false
 	call(d.ctx, vtCtxUnmap, d.staging, 0)
 	if rebuilt {
 		d.last = nil
@@ -410,5 +425,6 @@ func (d *dxgiSource) start(region image.Rectangle) error {
 	d.staging = staging
 	d.region = region
 	d.buf = nil
+	d.owed = true
 	return nil
 }
