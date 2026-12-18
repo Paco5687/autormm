@@ -140,3 +140,99 @@ func TestElevatedDisconnectKeepsInteractive(t *testing.T) {
 		t.Errorf("hasElevated = true after the helper disconnected")
 	}
 }
+
+// After a reboot nobody is signed in, so the only connections are the SYSTEM
+// helper and the console worker it launches. They register independently, each
+// on its own backoff, and the helper — started earlier in the boot, before the
+// network was up — is commonly the one that gets through last. The helper never
+// streams, so if the host's streamability is read off whichever registered last,
+// Remote is refused on a host whose sign-in screen is ready to be shown, and
+// stays refused until someone signs in at the machine.
+func TestRemoteAvailableAfterRebootInEitherOrder(t *testing.T) {
+	elevated := protocol.Register{AgentID: "win11", Hostname: "WIN11", OS: "windows", Elevated: true, CanExec: true}
+	console := protocol.Register{AgentID: "win11", Hostname: "WIN11", OS: "windows", Console: true, CanStream: true,
+		EncoderCaps: []string{"jpeg-tile", "webcodecs-h264"}}
+
+	for _, tc := range []struct {
+		name        string
+		first, last protocol.Register
+	}{
+		{"helper first, worker last", elevated, console},
+		{"worker first, helper last", console, elevated},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := NewStore(10, time.Minute, nil)
+			conns := map[bool]*agentConn{true: {}, false: {}}
+			s.register(tc.first, conns[tc.first.Console])
+			s.register(tc.last, conns[tc.last.Console])
+
+			if !s.canStream("win11") {
+				t.Errorf("canStream = false: a screen session would be refused with the console worker attached")
+			}
+			if v := s.viewLocked(s.hosts["win11"]); !v.CanStream {
+				t.Errorf("view.CanStream = false: the dashboard would grey out Remote")
+			}
+			if got := s.connFor("win11"); got != conns[true] {
+				t.Errorf("screen session bound to the wrong connection; want the console worker")
+			}
+			if got := s.execConn("win11"); got != conns[false] {
+				t.Errorf("exec should go to the elevated helper")
+			}
+			// The codec is negotiated against what the serving process can
+			// encode, not against the helper's registration.
+			if caps := s.encoderCaps("win11"); len(caps) != 2 {
+				t.Errorf("encoderCaps = %v, want the console worker's", caps)
+			}
+		})
+	}
+}
+
+// The helper reconnecting on its own — a network blip, a hub restart — must not
+// take Remote away from a host whose console worker never went anywhere.
+func TestHelperReconnectKeepsRemote(t *testing.T) {
+	s := NewStore(10, time.Minute, nil)
+	elev, cons := &agentConn{}, &agentConn{}
+	s.register(protocol.Register{AgentID: "win11", Elevated: true, CanExec: true}, elev)
+	s.register(protocol.Register{AgentID: "win11", Console: true, CanStream: true}, cons)
+
+	s.disconnect("win11", elev)
+	s.register(protocol.Register{AgentID: "win11", Elevated: true, CanExec: true}, &agentConn{})
+
+	if !s.canStream("win11") {
+		t.Errorf("canStream = false after the helper reconnected; the console worker is still attached")
+	}
+}
+
+// A console worker that came up before the display did registers as unable to
+// stream, and says so again once it can. Until then the signed-in user's agent
+// is the one that can serve the screen, so it must not be passed over for a
+// worker that has just said it cannot.
+func TestScreenFallsBackWhileConsoleWorkerHasNoDisplay(t *testing.T) {
+	s := NewStore(10, time.Minute, nil)
+	tray, cons := &agentConn{}, &agentConn{}
+	s.register(protocol.Register{AgentID: "win11", CanStream: true}, tray)
+	s.register(protocol.Register{AgentID: "win11", Console: true, CanStream: false}, cons)
+
+	if got := s.connFor("win11"); got != tray {
+		t.Errorf("screen session bound to a console worker that cannot stream; want the user-session agent")
+	}
+	if !s.canStream("win11") {
+		t.Errorf("canStream = false though the user-session agent can stream")
+	}
+
+	// The worker finds its display and re-registers: it takes over again.
+	cons2 := &agentConn{}
+	s.register(protocol.Register{AgentID: "win11", Console: true, CanStream: true}, cons2)
+	if got := s.connFor("win11"); got != cons2 {
+		t.Errorf("console worker not preferred once it could stream")
+	}
+
+	// With nobody signed in there is nothing to fall back to, and a worker that
+	// cannot stream must not be advertised as if it could.
+	s2 := NewStore(10, time.Minute, nil)
+	s2.register(protocol.Register{AgentID: "win11", Elevated: true}, &agentConn{})
+	s2.register(protocol.Register{AgentID: "win11", Console: true, CanStream: false}, &agentConn{})
+	if s2.canStream("win11") {
+		t.Errorf("canStream = true with only a console worker that has no display")
+	}
+}

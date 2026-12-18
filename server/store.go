@@ -24,6 +24,12 @@ type host struct {
 	// because it can also capture the lock / sign-in screen, which the
 	// user-session agent is denied access to.
 	consConn *agentConn
+	// What the two channels that can serve a screen said about themselves when
+	// they registered. reg above is the host's identity and is adopted from
+	// whichever channel is to hand, the elevated helper included — so it cannot
+	// answer "can this host stream", which is a question about one process.
+	connReg protocol.Register
+	consReg protocol.Register
 }
 
 // Store keeps the live registry of hosts.
@@ -61,6 +67,7 @@ func (s *Store) register(reg protocol.Register, conn *agentConn) (old *agentConn
 	case reg.Console:
 		old = h.consConn
 		h.consConn = conn
+		h.consReg = reg
 		if h.conn == nil {
 			h.reg = reg // no user-session agent yet — adopt this identity
 		}
@@ -73,6 +80,7 @@ func (s *Store) register(reg protocol.Register, conn *agentConn) (old *agentConn
 	default:
 		old = h.conn
 		h.conn = conn
+		h.connReg = reg
 		h.reg = reg
 	}
 	h.online = h.anyConn()
@@ -84,15 +92,39 @@ func (h *host) anyConn() bool {
 	return h.conn != nil || h.elevConn != nil || h.consConn != nil
 }
 
-// screenConn returns the connection that should serve a screen session. The
-// console worker wins when present: it follows the active input desktop, so it
-// keeps working across lock / sign-in / UAC, which the user-session agent
-// cannot.
-func (h *host) screenConn() *agentConn {
-	if h.consConn != nil {
-		return h.consConn
+// screen returns the connection that should serve a screen session, and what
+// that connection registered as. The console worker wins when it can stream: it
+// follows the active input desktop, so it keeps working across lock / sign-in /
+// UAC, which the user-session agent cannot.
+//
+// A worker that has said it cannot stream — it came up before the display did,
+// and will register again when that changes — is passed over for a user-session
+// agent, and returned only when there is nothing else.
+func (h *host) screen() (*agentConn, *protocol.Register) {
+	switch {
+	case h.consConn != nil && (h.consReg.CanStream || h.conn == nil):
+		return h.consConn, &h.consReg
+	case h.conn != nil:
+		return h.conn, &h.connReg
 	}
-	return h.conn
+	return nil, nil
+}
+
+func (h *host) screenConn() *agentConn {
+	c, _ := h.screen()
+	return c
+}
+
+// canStream reports whether a screen session on this host would have something
+// to show. It is read from the registration of the connection that would serve
+// it, never from the host's adopted identity: after a reboot nobody is signed
+// in, the identity is the elevated helper's or the console worker's depending
+// on which registered last, and the helper never streams — so whenever the
+// helper got through last, Remote was refused with the sign-in screen ready
+// and waiting, until someone logged in at the machine.
+func (h *host) canStream() bool {
+	c, reg := h.screen()
+	return c != nil && reg.CanStream
 }
 
 // disconnect marks a host offline if the given connection is still the current one.
@@ -193,13 +225,13 @@ func (s *Store) stillConnected(agentID string) bool {
 }
 
 // canStream reports whether a host can serve a screen session right now. It
-// needs the interactive connection specifically: the elevated helper keeps a
+// needs a connection with a desktop in front of it: the elevated helper keeps a
 // host online but runs in session 0, with no user desktop to capture.
 func (s *Store) canStream(agentID string) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	h := s.hosts[agentID]
-	return h != nil && h.screenConn() != nil && h.reg.CanStream
+	return h != nil && h.canStream()
 }
 
 // canExec reports whether a host can run commands (via its elevated helper if
@@ -248,14 +280,19 @@ func (s *Store) osFor(agentID string) string {
 	return ""
 }
 
-// encoderCaps returns the video codecs a host can produce.
+// encoderCaps returns the video codecs the process that would serve a screen
+// session can produce.
 func (s *Store) encoderCaps(agentID string) []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if h := s.hosts[agentID]; h != nil {
-		return h.reg.EncoderCaps
+	h := s.hosts[agentID]
+	if h == nil {
+		return nil
 	}
-	return nil
+	if _, reg := h.screen(); reg != nil {
+		return reg.EncoderCaps
+	}
+	return h.reg.EncoderCaps
 }
 
 // views returns a stable, sorted snapshot for the API.
@@ -283,11 +320,11 @@ func (s *Store) viewLocked(h *host) protocol.HostView {
 		Platform:     h.reg.Platform,
 		Arch:         h.reg.Arch,
 		AgentVersion: h.reg.AgentVersion,
-		// Screen sessions bind to the interactive connection, so streaming is
+		// Screen sessions bind to a connection with a desktop, so streaming is
 		// only possible while one is live. Without this the elevated helper
 		// alone keeps the host "online" with a stale registration, and Remote
 		// stays clickable after the user logs out — opening onto a black canvas.
-		CanStream:  h.reg.CanStream && h.screenConn() != nil,
+		CanStream:  h.canStream(),
 		CanExec:    h.reg.CanExec || h.elevConn != nil,
 		Elevated:   h.elevConn != nil,
 		Console:    h.consConn != nil,
