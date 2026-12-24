@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"log"
 	"net/url"
+	"os"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -110,6 +111,11 @@ func (a *Agent) startSession(parent context.Context, ss protocol.StartSession) {
 	// at once — the overlap is what would spike the host's CPU.
 	closed := make(chan struct{})
 	var closeOnce sync.Once
+	// released is closed once this session has let go of the screen, so the
+	// session that replaces it can wait for that rather than build a second
+	// capture pipeline on top of the first.
+	released := make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(released) })
 	stop := func() {
 		if b, err := json.Marshal(protocol.SupersededMsg{
 			T:       "superseded",
@@ -118,11 +124,23 @@ func (a *Agent) startSession(parent context.Context, ss protocol.StartSession) {
 			writeMsg(websocket.TextMessage, b)
 		}
 		closeOnce.Do(func() { close(closed) })
+		waitFor(released, supersedeWait)
 	}
 	if endPrevious := a.screens.claim(ss.Session, stop); endPrevious != nil {
 		endPrevious()
 	}
 	defer a.screens.release(ss.Session)
+	defer letGo()
+
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+
+	// Any resolution this session changes is put back when it ends: a host
+	// shrunk to suit the operator's screen should not stay that way for whoever
+	// is sitting at it. Registered here so that it runs after the capturer has
+	// been closed, not underneath it.
+	modes := newDisplayModeMemory()
+	defer a.restoreModes(ss.Session, modes, capture.SetDisplayMode)
 
 	cptr, err := capture.NewCapturer()
 	if err != nil {
@@ -130,7 +148,15 @@ func (a *Agent) startSession(parent context.Context, ss protocol.StartSession) {
 		sendErr(ws, "capture unavailable: "+err.Error())
 		return
 	}
-	defer cptr.Close()
+	// Once the frame loop is running the capturer is its to use, and is closed
+	// by closeCapture after the loop has stopped. This covers only the stretch
+	// before that.
+	framesStarted := false
+	defer func() {
+		if !framesStarted {
+			cptr.Close()
+		}
+	}()
 
 	injector, err := capture.NewInjector()
 	if err != nil {
@@ -165,8 +191,6 @@ func (a *Agent) startSession(parent context.Context, ss protocol.StartSession) {
 	}
 	log.Printf("session %s: started (%d fps, q%d)", ss.Session, fps, ss.Quality)
 
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
 	// Close the media socket when the session context ends so inputLoop's
 	// blocking ReadMessage unblocks on shutdown.
 	go func() {
@@ -200,20 +224,6 @@ func (a *Agent) startSession(parent context.Context, ss protocol.StartSession) {
 	}
 	sendDisplays()
 
-	// Any resolution this session changes is put back when it ends: a host
-	// shrunk to suit the operator's screen should not stay that way for whoever
-	// is sitting at it.
-	modes := newDisplayModeMemory()
-	defer func() {
-		if !modes.changed() {
-			return
-		}
-		for index, err := range modes.restore(capture.SetDisplayMode) {
-			log.Printf("session %s: could not restore display %d: %v", ss.Session, index, err)
-		}
-		log.Printf("session %s: restored the display mode(s) it changed", ss.Session)
-	}()
-
 	// rememberMode captures a display's current size before we change it. Read
 	// from the capturer so it is the mode actually in effect, not what the
 	// viewer believes.
@@ -239,7 +249,19 @@ func (a *Agent) startSession(parent context.Context, ss protocol.StartSession) {
 
 	go watchLockScreen(ctx, writeMsg)
 	go rateLoop(ctx, link, encoders, ss.Session, writeMsg, stats)
-	go a.frameLoop(ctx, writeMsg, cptr, encoders, fps, stats)
+	frames := make(chan struct{}) // closed when the frame loop has returned
+	framesStarted = true
+	go func() {
+		defer close(frames)
+		a.frameLoop(ctx, writeMsg, cptr, encoders, fps, stats)
+	}()
+	// Registered after everything the frame loop uses, so it runs before any of
+	// it is taken away: the loop is stopped first, then the capturer closed,
+	// and only then the encoder and the rest.
+	defer func() {
+		a.closeCapture(ss.Session, cancel, frames, cptr)
+		letGo()
+	}()
 	go a.cursorLoop(ctx, writeMsg, cursor, cptr)
 	go a.clipboardLoop(ctx, writeMsg)
 	// A second socket for input, when the hub asked for one.
@@ -269,6 +291,98 @@ func (a *Agent) startSession(parent context.Context, ss protocol.StartSession) {
 
 	a.inputLoop(ws, injector, encoders, cptr, switchCodec, sendDisplays, rememberMode, link) // blocks until socket closes
 	log.Printf("session %s: ended", ss.Session)
+}
+
+// How long the end of a session waits for each thing it cannot safely skip.
+//
+// Generous, because the cost of being wrong differs by direction: waiting too
+// long delays nothing an operator can see (the session is already over), while
+// giving up early on a host that is merely slow — displays waking can hold
+// these calls for ten seconds — replaces a healthy worker. Variables so tests
+// need not wait them out.
+var (
+	// captureStopWait is how long to wait for the frame loop to notice the
+	// session has ended. It checks between frames, so normally one grab: 150 ms.
+	captureStopWait = 15 * time.Second
+	// modeRestoreWait bounds putting the host's resolution back.
+	modeRestoreWait = 15 * time.Second
+	// supersedeWait is how long a new session waits for the one it replaces to
+	// let go of the screen before starting regardless.
+	supersedeWait = 3 * time.Second
+)
+
+// waitFor waits for done to be closed, up to limit, and reports whether it was.
+// A nil channel means there was nothing to wait for.
+func waitFor(done <-chan struct{}, limit time.Duration) bool {
+	if done == nil {
+		return true
+	}
+	select {
+	case <-done:
+		return true
+	case <-time.After(limit):
+		return false
+	}
+}
+
+// closeCapture ends a session's capture: it stops the frame loop, waits for it
+// to return, and only then closes the capturer.
+//
+// The order is the point. Closing the capturer while the frame loop is still
+// inside a grab releases the objects that grab is using; on Windows that left a
+// session whose shutdown never finished and a capture thread that never came
+// back, so every later session was black until the host was rebooted. If the
+// frame loop will not stop, the capturer is left alone — a leak in a process
+// that is about to be replaced is better than pulling it out from under a call.
+func (a *Agent) closeCapture(session string, cancel context.CancelFunc, frames <-chan struct{}, cptr capture.Capturer) {
+	cancel()
+	if !waitFor(frames, captureStopWait) {
+		a.stuck(fmt.Sprintf("session %s: the frame loop has not come back from a capture after %v", session, captureStopWait))
+		return
+	}
+	if err := cptr.Close(); err != nil {
+		a.stuck(fmt.Sprintf("session %s: %v", session, err))
+	}
+}
+
+// restoreModes puts back any resolution the session changed, without letting a
+// display driver that does not answer hold the rest of the shutdown hostage.
+func (a *Agent) restoreModes(session string, modes *displayModeMemory, apply func(index, w, h int) error) {
+	if !modes.changed() {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for index, err := range modes.restore(apply) {
+			log.Printf("session %s: could not restore display %d: %v", session, index, err)
+		}
+		log.Printf("session %s: restored the display mode(s) it changed", session)
+	}()
+	if !waitFor(done, modeRestoreWait) {
+		a.stuck(fmt.Sprintf("session %s: putting the display mode back has not returned after %v", session, modeRestoreWait))
+	}
+}
+
+// exitProcess is os.Exit, replaceable so tests can observe a worker giving up.
+var exitProcess = os.Exit
+
+// stuck is called when part of this process has stopped responding in a way it
+// cannot recover from: a call into Windows that has not returned, on a thread
+// that cannot be interrupted.
+//
+// The console worker answers by exiting. It is a child the elevated helper
+// relaunches within seconds, its replacement starts with fresh threads, and an
+// open viewer reconnects by itself — a few seconds without a picture, against
+// a black one until someone reboots the host. Any other agent only records it:
+// nothing would start it again.
+func (a *Agent) stuck(reason string) {
+	if !a.cfg.Console {
+		log.Printf("agent: %s", reason)
+		return
+	}
+	log.Printf("console worker: %s -- exiting so the helper starts a fresh worker", reason)
+	exitProcess(1)
 }
 
 func (a *Agent) frameLoop(ctx context.Context, write func(int, []byte) error, cap capture.Capturer, encoders *encHolder, fps int, stats *frameStats) {

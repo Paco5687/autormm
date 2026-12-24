@@ -117,6 +117,7 @@ func systemMetric(i int) int {
 func sendMouse(e *mouseInputEvent) {
 	e.typ = inputMouse
 	onInputDesktop(func() {
+		inputStage("SendInput")
 		procSendInput.Call(1, uintptr(unsafe.Pointer(e)), unsafe.Sizeof(*e))
 	})
 }
@@ -124,6 +125,7 @@ func sendMouse(e *mouseInputEvent) {
 func sendKey(e *keyInputEvent) {
 	e.typ = inputKeyboard
 	onInputDesktop(func() {
+		inputStage("SendInput")
 		procSendInput.Call(1, uintptr(unsafe.Pointer(e)), unsafe.Sizeof(*e))
 	})
 }
@@ -151,12 +153,14 @@ func (in *winInjector) MouseMove(x, y int) error {
 		ay := int32((y - vy) * 65535 / (dh - 1))
 		e := &mouseInputEvent{dx: ax, dy: ay, dwFlags: mouseeventfMove | mouseeventfAbsolute | mouseeventfVirtualDesk}
 		e.typ = inputMouse
+		inputStage("SendInput")
 		n, _, _ := procSendInput.Call(1, uintptr(unsafe.Pointer(e)), unsafe.Sizeof(*e))
 		// Also place the pointer directly. SendInput is what the ordinary desktop
 		// honours, but it does not reliably move the pointer on the Winlogon
 		// secure desktop (keyboard injection there works, mouse movement does
 		// not) — and SetCursorPos covers that case. Both set the same absolute
 		// position, so issuing both is idempotent rather than fighting.
+		inputStage("SetCursorPos")
 		sc, _, _ := procSetCursorPos.Call(uintptr(uint32(int32(x))), uintptr(uint32(int32(y))))
 		if moveLogN < 6 { // log the first few moves so a bad mapping is visible
 			moveLogN++
@@ -261,6 +265,7 @@ func (in *winInjector) MouseMoveRel(dx, dy int) error {
 	onInputDesktop(func() {
 		e := &mouseInputEvent{dx: int32(dx), dy: int32(dy), dwFlags: mouseeventfMove}
 		e.typ = inputMouse
+		inputStage("SendInput")
 		procSendInput.Call(1, uintptr(unsafe.Pointer(e)), unsafe.Sizeof(*e))
 	})
 	return nil

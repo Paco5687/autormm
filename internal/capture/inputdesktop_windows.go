@@ -55,7 +55,14 @@ func FollowInputDesktop() {
 	followingMu.Lock()
 	following = true
 	followingMu.Unlock()
+	watchOnce.Do(func() {
+		go watchStalls([]*dispatcher{
+			&captureThread.dispatcher, &inputThread.dispatcher, &cursorThread.dispatcher,
+		}, stallLimit, time.Second, nil, reportStall)
+	})
 }
+
+var watchOnce sync.Once
 
 func isFollowing() bool {
 	followingMu.RLock()
@@ -115,8 +122,12 @@ func (t *desktopThread) run(ready chan<- struct{}) {
 	attach()
 	close(ready)
 	for job := range t.jobs {
-		attach() // the desktop can swap between any two jobs
-		job()
+		t.runJob(func() {
+			t.at("switching desktop")
+			attach() // the desktop can swap between any two jobs
+			t.at("")
+			job()
+		})
 	}
 }
 
@@ -158,3 +169,19 @@ func onCursorDesktop(fn func()) bool { return cursorThread.do(fn) }
 
 // onCaptureDesktop runs fn on the thread reserved for screen capture.
 func onCaptureDesktop(fn func()) bool { return captureThread.do(fn) }
+
+// onCaptureDesktopWithin is onCaptureDesktop for a caller that must not wait
+// forever on a thread that normally has no deadline.
+func onCaptureDesktopWithin(fn func(), limit time.Duration) bool {
+	if !isFollowing() || captureThread.jobs == nil {
+		fn()
+		return true
+	}
+	return captureThread.sendWithin(fn, limit)
+}
+
+// captureStage, inputStage and cursorStage name the call a thread is about to
+// make, for the stall watch. They are called from inside a job on that thread.
+func captureStage(s string) { captureThread.at(s) }
+func inputStage(s string)   { inputThread.at(s) }
+func cursorStage(s string)  { cursorThread.at(s) }

@@ -40,6 +40,7 @@ func (winCursor) Pos() (int, int, bool, bool) {
 	if !onCursorDesktop(func() {
 		var ci cursorInfo
 		ci.cbSize = uint32(unsafe.Sizeof(ci))
+		cursorStage("GetCursorInfo")
 		r, _, _ := procGetCursorInfo.Call(uintptr(unsafe.Pointer(&ci)))
 		if r == 0 {
 			return

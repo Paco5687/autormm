@@ -8,6 +8,7 @@ import (
 	"image"
 	"log"
 	"sync"
+	"time"
 
 	"github.com/kbinani/screenshot"
 
@@ -165,6 +166,7 @@ func (c *screenCapturer) Capture() (*image.RGBA, error) {
 		// The screenshot path cannot report damage, so the encoder must assume
 		// the whole frame changed.
 		c.setDirty(nil)
+		captureStage("the plain screen grab")
 		img, err = grabScreen(region)
 	}) {
 		return nil, errors.New("capture: the desktop thread did not finish the grab")
@@ -178,10 +180,29 @@ func (c *screenCapturer) setDirty(d []image.Rectangle) {
 	c.mu.Unlock()
 }
 
+// closeWait bounds how long Close waits for the capture thread to let go of
+// the accelerated backend. The work is a handful of releases; it is the wait to
+// be handed the thread that this exists for.
+const closeWait = 10 * time.Second
+
+// Close releases the accelerated backend. The caller must have stopped
+// calling Capture first.
+//
+// The release runs where the backend was built and used: on the capture
+// thread. It used to run on whichever goroutine was ending the session, while
+// the frame loop could still be inside a grab — so a duplication was released
+// under a call that was waiting on it, and a device context that is not safe
+// to share was used from two threads at once. On a host where that went wrong
+// the session's shutdown never finished and the capture thread never came
+// back, which is every later session black until the process is replaced.
 func (c *screenCapturer) Close() error {
-	if c.fast != nil {
-		c.fast.close()
-		c.fast = nil
+	if !onCaptureDesktopWithin(func() {
+		if c.fast != nil {
+			c.fast.close()
+			c.fast = nil
+		}
+	}, closeWait) {
+		return errors.New("capture: the desktop thread did not release the capture backend")
 	}
 	return nil
 }

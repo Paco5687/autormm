@@ -6,6 +6,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -117,6 +118,11 @@ func (a *Agent) Run(ctx context.Context) error {
 		// This process serves the screen from the console session; make capture
 		// and input follow the active input desktop (lock / sign-in included).
 		capture.FollowInputDesktop()
+		// A capture, input or cursor thread that stops answering cannot be
+		// revived from here; start over instead of serving black pictures.
+		capture.OnDesktopStall(func(thread, stage string, stuck time.Duration) {
+			a.stuck(fmt.Sprintf("the %s thread has been inside %s for %v", thread, stage, stuck.Round(time.Second)))
+		})
 	}
 	if a.cfg.Elevated {
 		// The session-0 helper can't capture a desktop itself, but it can launch

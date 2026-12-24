@@ -16,10 +16,13 @@ func worker(d *dispatcher, wedgeOn int) (stop func()) {
 		for job := range d.jobs {
 			n++
 			if n == wedgeOn {
-				<-done // never comes back, exactly like the fault this guards
+				d.runJob(func() {
+					d.at("a call that never returns")
+					<-done // never comes back, exactly like the fault this guards
+				})
 				return
 			}
-			job()
+			d.runJob(job)
 		}
 	}()
 	return func() { close(done) }
@@ -116,5 +119,82 @@ func TestStallsAreLoggedAtMostOncePerSecond(t *testing.T) {
 	}
 	if !d.lastWarn.Equal(at) {
 		t.Error("repeated stalls logged more than once a second")
+	}
+}
+
+// A deadline releases the callers; it does nothing for the thread. Capture has
+// no deadline at all, so a grab that never returns took every later session
+// with it — each one handed its first frame to a thread that would never take
+// it, and the operator got a black picture until the host was rebooted. The
+// watch is what notices, and names the call.
+func TestAStuckWorkerIsNoticedAndNamed(t *testing.T) {
+	d := &dispatcher{name: "capture", jobs: make(chan func())}
+	defer worker(d, 1)()
+	go d.send(func() {}) // the job that never comes back
+
+	type stall struct{ thread, stage string }
+	got := make(chan stall, 4)
+	stop := make(chan struct{})
+	defer close(stop)
+	go watchStalls([]*dispatcher{d}, 50*time.Millisecond, 10*time.Millisecond, stop,
+		func(thread, stage string, _ time.Duration) { got <- stall{thread, stage} })
+
+	select {
+	case s := <-got:
+		if s.thread != "capture" || s.stage != "a call that never returns" {
+			t.Errorf("reported %+v, want the capture thread and the call it is in", s)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a worker stuck in one job was never reported")
+	}
+	// Once per stall: a handler that only logs must not be called every tick.
+	select {
+	case s := <-got:
+		t.Errorf("the same stall was reported again: %+v", s)
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+// Busy is not stuck. A thread that keeps finishing jobs — however many, and
+// however close to the limit each one runs — is working.
+func TestAWorkingWorkerIsNotReported(t *testing.T) {
+	d := &dispatcher{name: "capture", jobs: make(chan func())}
+	defer worker(d, 0)()
+
+	stalled := make(chan string, 1)
+	stop := make(chan struct{})
+	defer close(stop)
+	go watchStalls([]*dispatcher{d}, 80*time.Millisecond, 10*time.Millisecond, stop,
+		func(thread, _ string, _ time.Duration) { stalled <- thread })
+
+	deadline := time.Now().Add(300 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		d.send(func() { time.Sleep(20 * time.Millisecond) })
+	}
+	select {
+	case thread := <-stalled:
+		t.Errorf("%s was reported stuck while completing every job", thread)
+	default:
+	}
+	if stuck, _ := d.stuck(time.Now()); stuck != 0 {
+		t.Errorf("an idle worker reports being busy for %v", stuck)
+	}
+}
+
+// Letting go of a finished session's capture must not wait forever on a thread
+// that has no deadline of its own, or one stuck grab also strands the shutdown
+// of the session that owned it.
+func TestABoundedHandOffToAnUnboundedThreadGivesUp(t *testing.T) {
+	d := &dispatcher{name: "capture", jobs: make(chan func())} // no timeout
+	defer worker(d, 1)()
+	go d.send(func() {}) // occupies the worker for good
+	time.Sleep(20 * time.Millisecond)
+
+	start := time.Now()
+	if d.sendWithin(func() {}, 40*time.Millisecond) {
+		t.Error("a job handed to a wedged worker was reported as completed")
+	}
+	if waited := time.Since(start); waited > 500*time.Millisecond {
+		t.Errorf("waited %v on a thread that was never going to answer", waited)
 	}
 }

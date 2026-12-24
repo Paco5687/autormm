@@ -108,3 +108,21 @@ func TestFailingBackendIsStillRetired(t *testing.T) {
 		t.Error("a failed backend was kept")
 	}
 }
+
+// Closing hands the backend back, and forgets it so a later Close is harmless.
+func TestCloseReleasesTheBackendOnce(t *testing.T) {
+	src := &scriptedSource{}
+	c := &screenCapturer{fast: src, region: image.Rect(0, 0, 64, 48)}
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if !src.closed {
+		t.Error("the accelerated backend was not released")
+	}
+	if c.fast != nil {
+		t.Error("the capturer still holds a backend it has closed")
+	}
+	if err := c.Close(); err != nil {
+		t.Errorf("a second Close failed: %v", err)
+	}
+}

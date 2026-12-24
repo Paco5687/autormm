@@ -182,6 +182,9 @@ func (d *dxgiSource) dirty() []image.Rectangle { return d.last }
 func newFastSource() frameSource { return &dxgiSource{} }
 
 func (d *dxgiSource) close() {
+	if d.dupl != 0 || d.device != 0 {
+		captureStage("releasing the desktop duplication")
+	}
 	d.releaseFrame()
 	release(&d.staging)
 	release(&d.dupl)
@@ -208,6 +211,7 @@ func (d *dxgiSource) grab(region image.Rectangle) (*image.RGBA, error) {
 
 	var info outduplFrameInfo
 	var resource uintptr
+	captureStage("AcquireNextFrame")
 	r := call(d.dupl, vtDuplAcquireNextFrame, acquireTimeoutMS,
 		uintptr(unsafe.Pointer(&info)), uintptr(unsafe.Pointer(&resource)))
 	switch uint32(r) {
@@ -239,6 +243,7 @@ func (d *dxgiSource) grab(region image.Rectangle) (*image.RGBA, error) {
 		return nil, err
 	}
 	release(&resource)
+	captureStage("reading the frame back from the GPU")
 	call(d.ctx, vtCtxCopyResource, d.staging, tex)
 	release(&tex)
 
@@ -349,6 +354,7 @@ func (d *dxgiSource) start(region image.Rectangle) error {
 	}
 	var device, ctx uintptr
 	var level uint32
+	captureStage("D3D11CreateDevice")
 	r, _, _ := procD3D11CreateDev.Call(0, d3dDriverTypeHardware, 0, 0, 0, 0,
 		d3d11SDKVersion, uintptr(unsafe.Pointer(&device)),
 		uintptr(unsafe.Pointer(&level)), uintptr(unsafe.Pointer(&ctx)))
@@ -403,6 +409,7 @@ func (d *dxgiSource) start(region image.Rectangle) error {
 	defer release(&output1)
 
 	var dupl uintptr
+	captureStage("DuplicateOutput")
 	if r := call(output1, vtOutput1DuplicateOut, device, uintptr(unsafe.Pointer(&dupl))); r != 0 {
 		d.close()
 		// E_ACCESSDENIED here usually means another duplication already owns the
